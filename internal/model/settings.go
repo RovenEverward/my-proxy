@@ -152,8 +152,8 @@ func BuiltinRules() []SubscriptionRule {
 	return []SubscriptionRule{
 		// Karing 会同时声称自己是好几种客户端,排在最前,免得更宽的那条抢走它。
 		{Pattern: `(?i)karing`, Result: FormatClashMeta, Label: "Karing"},
-		// mihomo 系(Clash Verge Rev / Mihomo Party / Stash / FlClash)。
-		{Pattern: `(?i)mihomo|clash-verge|clash\.meta|clashmeta|flclash|stash`, Result: FormatClashMeta, Label: "Clash Verge、Mihomo Party、FlClash、Stash"},
+		// mihomo 系(Clash Verge Rev / Mihomo Party / FlClash / Clash Mi / Stash)。
+		{Pattern: `(?i)mihomo|clash-verge|clash\.meta|clashmeta|flclash|clash[- ]?mi|stash`, Result: FormatClashMeta, Label: "Clash Verge、Mihomo Party、FlClash、Clash Mi、Stash"},
 		// 原版 Clash 家族排在 meta 之后:它们的 UA 里通常只有 "clash"。
 		{Pattern: `(?i)clash`, Result: FormatClash, Label: "其他 Clash 客户端"},
 		{Pattern: `(?i)sing-box|sfi/|sfa/|sfm/|hiddify|nekobox`, Result: FormatSingBox, Label: "sing-box、Hiddify、NekoBox"},

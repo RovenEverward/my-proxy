@@ -56,3 +56,19 @@ func TestWithBuiltinLabels(t *testing.T) {
 		t.Errorf("已有 Label 被覆盖: %q", got[0].Label)
 	}
 }
+
+func TestMatchFormatClashMi(t *testing.T) {
+	var st Settings
+
+	for _, ua := range []string{"ClashMi/1.0.15", "Clash Mi/1.0", "clash-mi/1.0"} {
+		got, hit := st.MatchFormat(ua)
+		if got != FormatClashMeta || !hit {
+			t.Errorf("MatchFormat(%q) = (%q, %v), want (%q, true)", ua, got, hit, FormatClashMeta)
+		}
+	}
+
+	got, hit := st.MatchFormat("Clash/1.18.0")
+	if got != FormatClash || !hit {
+		t.Errorf("MatchFormat(%q) = (%q, %v), want (%q, true)", "Clash/1.18.0", got, hit, FormatClash)
+	}
+}

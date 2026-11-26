@@ -205,7 +205,7 @@ func TestBuiltinRulesRoute(t *testing.T) {
 	if len(rules) != 9 {
 		t.Fatalf("内置规则应有 9 条,实际 %d", len(rules))
 	}
-	if rules[1].Label != "Clash Verge、Mihomo Party、FlClash、Stash" {
+	if rules[1].Label != "Clash Verge、Mihomo Party、FlClash、Clash Mi、Stash" {
 		t.Fatalf("第 2 条 Label: got %q", rules[1].Label)
 	}
 }

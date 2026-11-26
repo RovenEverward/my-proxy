@@ -593,18 +593,20 @@ func TestSubscriptionRoutesByBuiltinRulesOutOfTheBox(t *testing.T) {
 	_, path := e.createSubReadyUser("alice")
 
 	cases := []struct {
-		name       string
-		userAgent  string
-		wantPrefix string
+		name         string
+		userAgent    string
+		wantPrefix   string
+		wantContains string
 	}{
-		{"clash-verge 的名字里带 mihomo,要拿 Meta 配置", "clash-verge/v1.7.7", "text/yaml"},
-		{"mihomo 本体", "mihomo/1.18.0", "text/yaml"},
-		{"原版 clash", "clash", "text/yaml"},
-		{"sing-box", "sing-box 1.10", "application/json"},
-		{"xray", "xray 26.3", "application/json"},
-		{"v2rayng 只认 base64", "v2rayng/1.8", "text/plain"},
-		{"shadowrocket", "Shadowrocket/2.2", "text/plain"},
-		{"没见过的客户端回落 links", "SomeVpn/1.0", "text/plain"},
+		{"clash-verge 的名字里带 mihomo,要拿 Meta 配置", "clash-verge/v1.7.7", "text/yaml", ""},
+		{"Clash Mi 要拿 Meta 配置", "ClashMi/1.0.15", "text/yaml", "rule-providers:"},
+		{"mihomo 本体", "mihomo/1.18.0", "text/yaml", ""},
+		{"原版 clash", "clash", "text/yaml", ""},
+		{"sing-box", "sing-box 1.10", "application/json", ""},
+		{"xray", "xray 26.3", "application/json", ""},
+		{"v2rayng 只认 base64", "v2rayng/1.8", "text/plain", ""},
+		{"shadowrocket", "Shadowrocket/2.2", "text/plain", ""},
+		{"没见过的客户端回落 links", "SomeVpn/1.0", "text/plain", ""},
 	}
 
 	for _, tc := range cases {
@@ -615,6 +617,9 @@ func TestSubscriptionRoutesByBuiltinRulesOutOfTheBox(t *testing.T) {
 			}
 			if ct := hdr.Get("Content-Type"); !strings.HasPrefix(ct, tc.wantPrefix) {
 				t.Fatalf("UA %q 的 Content-Type: got %q want 前缀 %q", tc.userAgent, ct, tc.wantPrefix)
+			}
+			if tc.wantContains != "" && !strings.Contains(string(body), tc.wantContains) {
+				t.Fatalf("UA %q 应包含 %q:\n%s", tc.userAgent, tc.wantContains, body)
 			}
 		})
 	}

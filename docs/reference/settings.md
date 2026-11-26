@@ -36,7 +36,7 @@
 | 顺序 | User-Agent 正则 | 返回 |
 | :--- | :--- | :--- |
 | 1 | `(?i)karing` | `clash-meta` |
-| 2 | `(?i)mihomo\|clash-verge\|clash\.meta\|clashmeta\|flclash\|stash` | `clash-meta` |
+| 2 | `(?i)mihomo\|clash-verge\|clash\.meta\|clashmeta\|flclash\|clash[- ]?mi\|stash` | `clash-meta` |
 | 3 | `(?i)clash` | `clash` |
 | 4 | `(?i)sing-box\|sfi/\|sfa/\|sfm/\|hiddify\|nekobox` | `sing-box` |
 | 5 | `(?i)xray` | `xray` |
