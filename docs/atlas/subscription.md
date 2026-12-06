@@ -2,7 +2,7 @@
 kind: part
 parent: README.md
 code: [internal/server/subscribe.go, internal/server/subcache.go, internal/server/routing_api.go, internal/server/ruleset.go, internal/server/settings.go, internal/render/clash.go, internal/render/singbox.go, internal/render/links.go, internal/render/routing.go, internal/model/routing.go, internal/model/settings.go, internal/ruleset/ruleset.go, internal/store/ruleset.go]
-verified: 2026-11-24 @ 3cd7512
+verified: 2026-12-06 @ ac35cd3
 ---
 # 订阅与分流
 
@@ -18,7 +18,7 @@ verified: 2026-11-24 @ 3cd7512
 
 1. 认格式按顺序：路径里点名的格式 → User-Agent 逐条匹配订阅规则，取第一条命中 → 都没命中退回分享链接。正则编译不过的规则跳过，不让整个订阅报错。
 2. 渲染先把用户能用的入站和入口整理成中间表示，再按格式输出（[internal/render](../../internal/render/)）。不可用的用户输出占位节点，名字写明已停用、已过期还是已超限。
-3. 分流：全局规则表加按用户追加的规则。默认规则集统一指向 `MetaCubeX/meta-rules-dat`（Mihomo 使用 `format: mrs` 预编译二进制，sing-box 使用 `.srs` 预编译二进制），5 个高频策略组（AI 服务、流媒体、Telegram、微软、苹果）加国内直连兜底；默认 DNS 模式保留 `redir-host` 以避免 fake-ip 干扰开发工具。
+3. 分流：全局规则表加按用户追加的规则。默认规则集统一指向 `MetaCubeX/meta-rules-dat`（Mihomo 使用 `format: mrs` 预编译二进制，sing-box 使用 `.srs` 预编译二进制），5 个高频策略组（AI 服务、流媒体、Telegram、微软、苹果）加国内直连兜底；内置默认模板均配齐防泄漏 DNS 分流（Mihomo 采用 `fake-ip` + 海外 DoH 走代理 + 国内/内网/苹果走国内 DoH，sing-box 将国内/内网/苹果域名及规则集分流到本地直连 DNS），切到规则表模式时两端的内置 DNS 代理出口均自动跟随实际兜底选择器，sing-box 同时按最终 `route.rule_set` 裁剪内置 `dns.rules` 避免悬空引用。
 4. 订阅缓存整批失效。缓存键包含失效代次，旧渲染不能重新填回已失效结果；排水和容量上限只在订阅层生效，不踢已建立的连接。
 5. 外部订阅由 [来源服务](../../internal/source/) 单独拉取，不占用节点采样循环。默认 6 小时刷新，URL 与凭证仅留在库和授权输出中。拉取、解析或空结果失败时保留上次有效快照。配置版本检查与快照替换共用事务，旧地址响应不能覆盖新配置。
 6. [订阅组装器](../../internal/server/sources.go) 先判断用户状态，再合并自建入口与授权的来源快照。来源可见性 = `subscription_sources.grant_all`（全员授权，含之后新建用户）∪ `user_source_grants` 按人授权。`grant_all` 只经 POST/PATCH `/api/sources` 写（CLI `--everyone`），关掉后回到按人授权。外部节点按目标格式筛选后参与策略组。来源条件独立保存，与地区、协议条件取交集。删除来源保留组内的失效来源选择，避免扩大范围。`GET /api/sources` 响应带脱敏 `nodes` 名单与已授权用户名列表 `grants`；外部成员不进 SSH/下发链路。

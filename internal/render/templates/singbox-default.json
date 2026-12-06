@@ -22,6 +22,15 @@
           "cdn.jsdelivr.net"
         ],
         "server": "dns-direct"
+      },
+      {
+        "rule_set": [
+          "private",
+          "cn",
+          "cn-games",
+          "apple"
+        ],
+        "server": "dns-direct"
       }
     ],
     "final": "dns-remote",
