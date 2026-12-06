@@ -137,6 +137,15 @@ var ruleCatalog = []RuleSet{
 		},
 	},
 	{
+		Key: "crypto", Name: "加密货币", Desc: "交易所、行情与钱包服务（按需启用）", Default: "PROXY",
+		Clash: []ClashRuleSet{
+			{Name: "crypto", Behavior: "domain", URL: metaGeositeBase + "category-cryptocurrency.mrs"},
+		},
+		SingBox: []SingBoxRuleSet{
+			{Tag: "crypto", URL: singGeositeBase + "category-cryptocurrency.srs"},
+		},
+	},
+	{
 		Key: "cnmedia", Name: "国内媒体", Desc: "B 站、爱奇艺、腾讯视频、网易云音乐等", Default: "DIRECT",
 		Clash: []ClashRuleSet{
 			{Name: "cnmedia", Behavior: "domain", URL: metaGeositeBase + "category-entertainment@cn.mrs"},

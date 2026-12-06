@@ -179,7 +179,37 @@ func ClashRouting(eps []Endpoint, p RoutingPlan, template []byte) ([]byte, error
 			return nil, err
 		}
 	}
+	// 内置 DNS 与实际路由共用选择链，避免规则表替换 proxy-groups 后 #手动切换 悬空；自定义模板保持原配置。
+	if strings.TrimSpace(string(template)) == "" {
+		rewriteClashDefaultDNS(doc, names.final)
+	}
 	return yaml.Marshal(&root)
+}
+
+func rewriteClashDefaultDNS(doc *yaml.Node, target string) {
+	dns := findYAMLMapValue(doc, "dns")
+	ns := findYAMLMapValue(dns, "nameserver")
+	if ns == nil || ns.Kind != yaml.SequenceNode {
+		return
+	}
+	const oldSuffix = "#手动切换"
+	for _, item := range ns.Content {
+		if item.Kind == yaml.ScalarNode && strings.HasSuffix(item.Value, oldSuffix) {
+			item.Value = strings.TrimSuffix(item.Value, oldSuffix) + "#" + target
+		}
+	}
+}
+
+func findYAMLMapValue(m *yaml.Node, key string) *yaml.Node {
+	if m == nil || m.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			return m.Content[i+1]
+		}
+	}
+	return nil
 }
 
 func setYAMLKey(doc *yaml.Node, key string, v any) error {
@@ -343,15 +373,60 @@ func SingBoxRouting(eps []Endpoint, p RoutingPlan, template []byte) ([]byte, err
 	route["rules"] = rules
 	route["rule_set"] = sets
 	route["final"] = names.final
-	// 内置 DNS 与实际路由共用选择链，手动换节点后 DNS 也跟着换；自定义模板保持原配置。
+	// 内置 DNS 与实际路由共用选择链，手动换节点后 DNS 也跟着换；
+	// 同时按最终存在的 route.rule_set 裁剪默认 dns.rules，避免用户停用规则集后产生悬空引用。自定义模板保持原配置。
 	if strings.TrimSpace(string(template)) == "" {
-		dns, _ := cfg["dns"].(map[string]any)
-		for _, server := range toAnySlice(dns["servers"]) {
-			ns, _ := server.(map[string]any)
-			if ns["detour"] == singboxProxyTag {
-				ns["detour"] = names.final
+		if dns, ok := cfg["dns"].(map[string]any); ok {
+			for _, server := range toAnySlice(dns["servers"]) {
+				ns, _ := server.(map[string]any)
+				if ns["detour"] == singboxProxyTag {
+					ns["detour"] = names.final
+				}
+			}
+			if _, hasRules := dns["rules"]; hasRules {
+				dns["rules"] = filterSingBoxDNSRules(toAnySlice(dns["rules"]), setSeen)
 			}
 		}
 	}
 	return json.MarshalIndent(cfg, "", "  ")
+}
+
+func filterSingBoxDNSRules(rules []any, defined map[string]bool) []any {
+	out := make([]any, 0, len(rules))
+	for _, item := range rules {
+		m, ok := item.(map[string]any)
+		if !ok {
+			out = append(out, item)
+			continue
+		}
+		rawSets, hasSets := m["rule_set"]
+		if !hasSets {
+			out = append(out, m)
+			continue
+		}
+		kept := []string{}
+		for _, s := range toAnySlice(rawSets) {
+			if tag, ok := s.(string); ok && defined[tag] {
+				kept = append(kept, tag)
+			}
+		}
+		if len(kept) > 0 {
+			m["rule_set"] = kept
+			out = append(out, m)
+			continue
+		}
+		// 若原本仅靠 rule_set 匹配，删空后必须丢弃整条规则，避免变成无条件匹配全部域名。
+		hasOtherMatcher := false
+		for k := range m {
+			if k != "rule_set" && k != "server" && k != "action" {
+				hasOtherMatcher = true
+				break
+			}
+		}
+		if hasOtherMatcher {
+			delete(m, "rule_set")
+			out = append(out, m)
+		}
+	}
+	return out
 }

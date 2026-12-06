@@ -177,6 +177,172 @@ func TestDefaultManualRouting(t *testing.T) {
 	}
 }
 
+// Clash 内置 DNS 跟随真实生成的兜底选择器；删掉「手动切换」组或兜底重名消歧后仍有效，自定义模板不改。
+func TestClashRoutingDefaultDNSDetour(t *testing.T) {
+	customTpl := []byte("rule-providers: {}\ndns:\n  enable: true\n  nameserver:\n    - 'https://1.1.1.1/dns-query#手动切换'\n")
+	cases := []struct {
+		name      string
+		template  []byte
+		collision bool
+		noManual  bool
+	}{
+		{name: "无手动切换组", noManual: true},
+		{name: "兜底名称冲突", collision: true},
+		{name: "自定义模板", template: customTpl},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			eps := routingEndpoints()
+			if c.collision {
+				eps[0].Remark = FinalGroupName
+			}
+			p := seedPlan(t, eps)
+			if c.noManual {
+				p = RoutingPlan{
+					Groups: []RoutingGroup{{ProxyGroup: model.ProxyGroup{ID: 1, Name: "日常节点", Mode: model.GroupManual}, Members: eps}},
+					Rules:  []model.RouteRule{{Type: model.RuleSetRef, Value: "cn", Target: model.TargetDirect}},
+					Final:  "group:1",
+				}
+			}
+			raw, err := ClashRouting(eps, p, c.template)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var doc struct {
+				Groups []struct {
+					Name string `yaml:"name"`
+				} `yaml:"proxy-groups"`
+				Rules []string `yaml:"rules"`
+				DNS   struct {
+					Nameserver []string `yaml:"nameserver"`
+				} `yaml:"dns"`
+			}
+			if err := yaml.Unmarshal(raw, &doc); err != nil {
+				t.Fatal(err)
+			}
+			groups := map[string]bool{}
+			for _, g := range doc.Groups {
+				groups[g.Name] = true
+			}
+			finalGroup := ""
+			for _, r := range doc.Rules {
+				if after, ok := strings.CutPrefix(r, "MATCH,"); ok {
+					finalGroup = after
+				}
+			}
+			if c.collision && finalGroup == FinalGroupName {
+				t.Fatal("夹具没有触发兜底名称消歧")
+			}
+			wantFrag := finalGroup
+			if c.template != nil {
+				wantFrag = "手动切换"
+			}
+			if len(doc.DNS.Nameserver) == 0 {
+				t.Fatal("缺少 dns.nameserver")
+			}
+			for _, addr := range doc.DNS.Nameserver {
+				_, frag, ok := strings.Cut(addr, "#")
+				if !ok || frag != wantFrag {
+					t.Errorf("nameserver %q 代理组 = %q，想要 %q", addr, frag, wantFrag)
+				}
+				if c.template == nil && !groups[frag] {
+					t.Errorf("nameserver %q 指向不存在的策略组 %q", addr, frag)
+				}
+			}
+		})
+	}
+}
+
+// sing-box 内置 DNS 的国内/内网/苹果 rule_set 随最终 route.rule_set 裁剪，
+// 停用规则集时不产生悬空引用或空条件规则；自定义模板不改。
+func TestSingBoxRoutingDefaultDNSRuleSetFilter(t *testing.T) {
+	eps := routingEndpoints()
+	baseGroups := []RoutingGroup{{ProxyGroup: model.ProxyGroup{ID: 1, Name: "手动切换", Mode: model.GroupManual}, Members: eps}}
+	customTpl := []byte(`{"dns":{"servers":[{"tag":"dns-direct","type":"local"}],"rules":[{"rule_set":["my-custom"],"server":"dns-direct"}]}}`)
+
+	cases := []struct {
+		name         string
+		plan         RoutingPlan
+		template     []byte
+		wantRuleSets []string // nil 表示期望该 rule_set 规则被整条移除
+	}{
+		{
+			name:         "默认规则集全保留",
+			plan:         seedPlan(t, eps),
+			wantRuleSets: []string{"private", "cn", "cn-games", "apple"},
+		},
+		{
+			name: "仅保留国内规则集",
+			plan: RoutingPlan{
+				Groups: baseGroups,
+				Rules:  []model.RouteRule{{Type: model.RuleSetRef, Value: "cn", Target: model.TargetDirect}},
+				Final:  "group:1",
+			},
+			wantRuleSets: []string{"cn", "cn-games"},
+		},
+		{
+			name: "无任何规则集时丢弃纯 rule_set 规则",
+			plan: RoutingPlan{
+				Groups: baseGroups,
+				Rules:  []model.RouteRule{{Type: model.RuleSuffix, Value: "example.com", Target: model.TargetDirect}},
+				Final:  "group:1",
+			},
+			wantRuleSets: nil,
+		},
+		{
+			name: "自定义模板不裁剪",
+			plan: RoutingPlan{
+				Groups: baseGroups,
+				Rules:  []model.RouteRule{{Type: model.RuleSuffix, Value: "example.com", Target: model.TargetDirect}},
+				Final:  "group:1",
+			},
+			template:     customTpl,
+			wantRuleSets: []string{"my-custom"},
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			raw, err := SingBoxRouting(eps, c.plan, c.template)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg := decodeConfig(t, raw)
+			defined := map[string]bool{}
+			for _, rs := range toAnySlice(cfg["route"].(map[string]any)["rule_set"]) {
+				defined[rs.(map[string]any)["tag"].(string)] = true
+			}
+			dnsRules := toAnySlice(cfg["dns"].(map[string]any)["rules"])
+			var gotSets []string
+			foundSetRule := false
+			for _, item := range dnsRules {
+				m := item.(map[string]any)
+				if rs, ok := m["rule_set"]; ok {
+					foundSetRule = true
+					for _, s := range toAnySlice(rs) {
+						tag := s.(string)
+						gotSets = append(gotSets, tag)
+						if c.template == nil && !defined[tag] {
+							t.Errorf("dns.rules 引用了未定义的 rule_set %q", tag)
+						}
+					}
+				} else if _, hasDomain := m["domain_suffix"]; !hasDomain {
+					t.Errorf("出现无匹配条件的空 DNS 规则: %#v", m)
+				}
+			}
+			if c.wantRuleSets == nil {
+				if foundSetRule {
+					t.Errorf("应丢弃纯 rule_set DNS 规则，实际仍保留: %v", gotSets)
+				}
+				return
+			}
+			if strings.Join(gotSets, ",") != strings.Join(c.wantRuleSets, ",") {
+				t.Errorf("dns.rules rule_set = %v，想要 %v", gotSets, c.wantRuleSets)
+			}
+		})
+	}
+}
+
 // 内置 DNS 跟随真实生成的兜底选择器；名字消歧后仍有效，自定义模板不改。
 func TestSingBoxRoutingDefaultDNSDetour(t *testing.T) {
 	cases := []struct {
